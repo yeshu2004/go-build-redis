@@ -1,22 +1,20 @@
 package main
 
 import (
-	"fmt"
+	// "fmt"
 	"log/slog"
 	"net"
 )
 
 type Peer struct {
 	conn net.Conn
-	msgChan chan Message
-	delChan chan *Peer
+	msgCh chan []byte
 }
 
-func NewPeer(conn net.Conn) *Peer{
+func NewPeer(conn net.Conn, msgCh chan []byte) *Peer{
 	return &Peer{
 		conn: conn,
-		msgChan: make(chan Message),
-		delChan: make(chan *Peer),
+		msgCh: msgCh,
 	}
 }
 func (p *Peer)readLoop() error{
@@ -27,9 +25,11 @@ func (p *Peer)readLoop() error{
 			slog.Error("peer read error", "error", err)
 			return err
 		}
-		
-		fmt.Println(string(buf[:n]))
-		// msgBuf := make([]byte, n)
-		// copy(msgBuf, buf[:n])
+
+		msgBuf := make([]byte, n)
+		copy(msgBuf, buf[:n])
+		// slog.Info("received data", "data", string(msgBuf), "remoteAddr", p.conn.RemoteAddr())
+        // fmt.Println(string(msgBuf)) // Print as string
+		p.msgCh <- msgBuf;
 	}
 }
