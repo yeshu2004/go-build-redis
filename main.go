@@ -5,13 +5,15 @@ import (
 	"log"
 	"log/slog"
 	"net"
+	"sync"
 )
 
 const defaultPort = ":5000"
 
-// type Message struct {
-// 	peer *Peer
-// }
+type Message struct {
+	peer *Peer
+	Cmd  []interface{}
+}
 
 type Config struct {
 	ListenAddr string
@@ -20,10 +22,13 @@ type Config struct {
 type Server struct {
 	Config
 	peers     map[*Peer]bool
+	peerMu    sync.Mutex
 	ln        net.Listener
 	addPeerCh chan *Peer
 	quitCh    chan struct{}
-	msgCh     chan []byte
+	msgCh     chan Message
+	storage   map[string][]byte
+	mu        sync.Mutex
 }
 
 func NewServer(cfg Config) *Server {
@@ -35,7 +40,8 @@ func NewServer(cfg Config) *Server {
 		peers:     make(map[*Peer]bool),
 		addPeerCh: make(chan *Peer, 10),
 		quitCh:    make(chan struct{}),
-		msgCh: make(chan []byte, 100),
+		msgCh:     make(chan Message, 100),
+		storage:   make(map[string][]byte),
 	}
 }
 
@@ -45,7 +51,6 @@ func (s *Server) Init() error {
 		return err
 	}
 	s.ln = ln
-
 	go s.loop()
 
 	slog.Info("serer runnnig", "listenAddr", s.ListenAddr)
@@ -58,9 +63,14 @@ func (s *Server) loop() {
 		select {
 		case rawMsg := <-s.msgCh:
 			// slog.Info("message received in loop", "message", string(rawMsg))
-            fmt.Println(rawMsg)
+	
+			s.InputByteValidator(rawMsg)
+
+			fmt.Println(rawMsg)
 		case peer := <-s.addPeerCh:
+			s.peerMu.Lock()
 			s.peers[peer] = true
+			s.peerMu.Unlock()
 		case <-s.quitCh:
 			slog.Info("server loop exiting")
 			return
@@ -80,7 +90,7 @@ func (s *Server) acceptLoop() error {
 }
 
 func (s *Server) handleConn(conn net.Conn) {
-	peer := NewPeer(conn, s.msgCh)
+	peer := NewPeer(conn, s)
 	s.addPeerCh <- peer
 	slog.Info("new peer connected", "remoteAddr", conn.RemoteAddr())
 	if err := peer.readLoop(); err != nil {
